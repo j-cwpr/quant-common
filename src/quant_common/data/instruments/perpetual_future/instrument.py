@@ -12,5 +12,10 @@ class PerpetualFuture(Instrument):
 
     contract_size: float | None = None
     settlement_asset: str | None = None
-    data_types: tuple[str, ...] = field(default=("trades",))
+    # Tardis provides these normalized CSV datasets for Hyperliquid on the
+    # first day of each month. Other exchanges/providers can override them.
+    data_types: tuple[str, ...] = field(
+        default=("trades", "incremental_book_L2", "derivative_ticker")
+    )
+    historical_end_of_day_only: bool = False
     instrument_type: ClassVar[str] = "perpetual_future"

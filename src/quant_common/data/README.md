@@ -1,9 +1,10 @@
 # Market data
 
 `MarketDataService` loads configured instruments for one shared date range. The
-range is start-inclusive and end-exclusive. The service dispatches supported
-instruments through explicit instrument-specific methods; perpetual futures use
-`load_perpetual_future(...)` and `PerpetualFutureDataLoader`.
+range is start-inclusive and end-exclusive. The service routes each configured
+instrument to its loader by instrument type, then registers the resulting
+dataset. Instrument-specific retrieval and special loading modes live in their
+respective loaders.
 
 ## Consumer usage
 
@@ -66,3 +67,49 @@ the cache root; it defaults to `data/market`.
 Tardis symbols and data types must match the exchange's dataset metadata. Tardis
 provides daily gzip-compressed CSV datasets; see its
 [dataset API documentation](https://docs.tardis.dev/downloadable-csv-files/api).
+
+## Perpetual-future monthly historical samples
+
+Set `historical_end_of_day_only=True` on a `PerpetualFuture` to mark an
+instrument configured for Tardis's first-of-month historical samples. The
+default data types are trades, incremental L2 book updates, and derivative
+ticker data. The dedicated loader method downloads that month's first day and
+uses the normal cache and registry keys:
+
+```python
+from datetime import date
+
+from quant_common.data import DataConfig, MarketDataService
+from quant_common.data.instruments import PerpetualFuture
+
+btc = PerpetualFuture(
+    exchange="hyperliquid",
+    symbol="BTC",
+    historical_end_of_day_only=True,
+)
+market_data = MarketDataService(
+    instruments=[btc],
+    start_date=date(2024, 12, 1),
+    end_date=date(2024, 12, 2),
+)
+registry = market_data.load()
+dataset = registry.get(btc)
+```
+
+For Jupyter, use `registry = await market_data.load_async()`. The instrument's
+loader sees the historical end-of-day flag and calls its dedicated monthly
+sample method; the service routes by instrument type without instrument-
+specific branches.
+
+The returned `MarketDataset.files_by_data_type` maps `trades`,
+`incremental_book_L2`, and `derivative_ticker` to their cached `.csv.gz` files.
+Tardis's downloadable CSV datasets are already normalized to its common
+cross-exchange schemas; these are ready for downstream parsing and analysis.
+The first-of-month samples are publicly downloadable without a Data API key.
+See [Tardis Hyperliquid coverage](https://docs.tardis.dev/historical-data-details/hyperliquid).
+
+
+In a Jupyter notebook, use `await market_data.load_async()` for provider-backed loads. The synchronous `load()` method remains available to ordinary Python scripts. Tardis provides an async dataset download API, which the async loader uses to work with the notebook's running event loop.
+
+
+The Tardis provider retries an HTTP 401 without authentication only for first-of-month samples, which Tardis makes publicly available. All other dates use `TARDIS_API_KEY` when present.
